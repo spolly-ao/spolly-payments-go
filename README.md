@@ -6,7 +6,7 @@ contas ligadas de uma plataforma, e verificar a assinatura dos webhooks. Só a b
 recente.
 
 ```bash
-go get github.com/spolly-ao/spolly-payments-go@v0.11.0
+go get github.com/spolly-ao/spolly-payments-go@v0.12.0
 ```
 
 O repositório é público: o `go` vai buscá-lo pelo proxy público, sem
@@ -30,7 +30,7 @@ credenciais nem variáveis especiais.
 | `spolly` | `(*Client).GetCoupon(ctx, id)` | `GET /v1/coupons/{id}` |
 | `spolly` | `(*Client).UpdateCoupon(ctx, id, *CouponUpdateParams)` | `PATCH /v1/coupons/{id}`: o nome, o limite, a data de fim, o ativo e os metadados |
 | `spolly` | `Coupon`, `CouponList`, `Coupon*` (as durações), `Discount`, `SessionCoupon`, `SubscriptionDiscount` | Os cupões, e o desconto na sessão, no pagamento e na subscrição |
-| `spolly` | `(*Client).WithAccount(mer_...)` | Uma cópia do cliente que pede em nome de uma conta ligada (cabeçalho `Spolly-Account`, `AccountHeader`) em todas as rotas de `/v1`, menos as `/v1/accounts` |
+| `spolly` | `(*Client).WithAccount(mer_...)` | Uma cópia do cliente que pede em nome de uma conta ligada (cabeçalho `Spolly-Account`, `AccountHeader`) em todas as rotas de `/v1`, menos as `/v1/accounts` e as `/v1/commissions` |
 | `spolly` | `(*Client).CreateAccount(ctx, *AccountParams, ...RequestOption)` | `POST /v1/accounts` |
 | `spolly` | `(*Client).ListAccounts(ctx, *ListAccountsParams)` | `GET /v1/accounts` (`limit`, `starting_after`, `reference`) |
 | `spolly` | `(*Client).GetConnectedAccount(ctx, id)` | `GET /v1/accounts/{id}` |
@@ -41,6 +41,12 @@ credenciais nem variáveis especiais.
 | `spolly` | `(*Client).CreateAccountPayout(ctx, id, *PayoutParams, ...RequestOption)` | `POST /v1/accounts/{id}/payouts` |
 | `spolly` | `(*Client).ListAccountPayouts(ctx, id)` | `GET /v1/accounts/{id}/payouts` |
 | `spolly` | `(*Client).GetAccountPayout(ctx, id, payoutID)` | `GET /v1/accounts/{id}/payouts/{payout_id}` |
+| `spolly` | `(*Client).CreateAccountCommission(ctx, id, *CommissionParams, ...RequestOption)` | `POST /v1/accounts/{id}/commissions`: a comissão de uma conta ligada numa venda paga por fora, que sai do saldo disponível da plataforma (até ao teto da dívida) e passa à conta ligada quando o saldo a cobre |
+| `spolly` | `(*Client).ListAccountCommissions(ctx, id, *ListCommissionsParams)` | `GET /v1/accounts/{id}/commissions` (`limit`, `starting_after`, `status`) |
+| `spolly` | `(*Client).GetAccountCommission(ctx, id, commissionID)` | `GET /v1/accounts/{id}/commissions/{commission_id}` |
+| `spolly` | `(*Client).CancelAccountCommission(ctx, id, commissionID, *CancelCommissionParams, ...RequestOption)` | `POST /v1/accounts/{id}/commissions/{commission_id}/cancel`: só uma pendente; o valor volta à plataforma |
+| `spolly` | `(*Client).ListCommissions(ctx, *ListCommissionsParams)` | `GET /v1/commissions` (`limit`, `starting_after`, `status`, `account`), com o resumo da dívida em `Summary` |
+| `spolly` | `Commission`, `CommissionList`, `CommissionSummary`, `Commission*` (os estados) | As comissões a contas ligadas |
 | `spolly` | `ConnectedAccount`, `AccountVerification`, `AccountBankAccount`, `AccountDocument`, `AccountList`, `Balance`, `Payout`, `PayoutList`, `Verification*`, `Missing*`, `Document*`, `BankAccount*`, `Payout*`, `MaxDocumentSize`, `ErrInvalidDocument` | As contas ligadas, o saldo e os saques |
 | `spolly` | `WithIdempotencyKey(k)`, `NewIdempotencyKey()` | A `Idempotency-Key` de um `POST` |
 | `spolly` | `*Error` (`StatusCode`, `Code`, `Message`, `Fields`, `IdempotencyKey`, `Hint`, `DocURL`; a dica e o endereço vão também no `Error()`), `ErrorCode(err)`, `Code*` | As recusas da API |
@@ -281,6 +287,38 @@ saque, err := plataforma.CreateAccountPayout(ctx, conta.ID, &spolly.PayoutParams
 - Um saque: `PayoutPending` (pedido), `PayoutProcessing` (aprovado),
   `PayoutPaid` ou `PayoutFailed` (o valor volta ao disponível). Nunca mais do
   que o disponível (`CodeInsufficientBalance`).
+
+## Comissões a contas ligadas
+
+Para as vendas que a plataforma recebe por fora do Spolly Payments, quando quem
+as trouxe é uma conta ligada dela. A equipa do Spolly
+Payments habilita-as (com as contas ligadas ativas) e o dono da conta confirma
+pelo email; sem isso, as operações dão `*Error` com
+`CodeCommissionsNotEnabled`.
+
+```go
+k, err := plataforma.CreateAccountCommission(ctx, conta.ID, &spolly.CommissionParams{
+	Amount: 750000, Reference: "venda_8812", Description: "10% da venda 8812",
+}, spolly.WithIdempotencyKey("venda_8812"))
+// k.Status: CommissionReleased se o disponível a cobria; CommissionPending se
+// não, e passa à conta ligada quando entrar dinheiro (commission.released).
+
+l, err := plataforma.ListCommissions(ctx, &spolly.ListCommissionsParams{Status: spolly.CommissionPending})
+// l.Summary.Available.Amount é negativo enquanto a plataforma deve comissões.
+
+_, err = plataforma.CancelAccountCommission(ctx, conta.ID, k.ID, &spolly.CancelCommissionParams{Reason: "Venda devolvida."})
+```
+
+- Sem saldo, o disponível da plataforma pode ficar negativo até ao teto da
+  dívida (20.000 Kz de partida, ou o que a equipa der à conta): acima dele,
+  `CodeDebtLimit`, com o valor que ainda cabe na mensagem.
+- As pendentes passam à conta ligada pela ordem em que foram declaradas, cada uma
+  inteira, e não contam no saldo dela.
+- Uma venda (`Reference`) tem uma comissão só (`CodeCommissionRepeated`); uma
+  libertada não se cancela (`CodeCommissionAlreadyReleased`).
+- Os eventos `webhook.EventCommissionCreated`, `EventCommissionReleased` e
+  `EventCommissionCanceled` chegam à plataforma, com a conta ligada em
+  `Event.Account`.
 
 ## O que o cliente faz sozinho
 

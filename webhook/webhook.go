@@ -57,10 +57,19 @@ const (
 	// ligada; o objeto é o saldo.
 	EventBalanceAvailable       = "balance.available"
 	EventCheckoutSessionExpired = "checkout.session.expired"
-	EventPaymentFailed          = "payment.failed"
-	EventPaymentHeld            = "payment.held"
-	EventPaymentReleased        = "payment.released"
-	EventPaymentSucceeded       = "payment.succeeded"
+	// EventCommissionCanceled: a plataforma cancelou uma comissão a uma
+	// conta ligada, pendente; o valor voltou ao saldo disponível dela.
+	EventCommissionCanceled = "commission.canceled"
+	// EventCommissionCreated: a plataforma declarou uma comissão a uma
+	// conta ligada; o valor saiu do saldo disponível dela e está pendente.
+	EventCommissionCreated = "commission.created"
+	// EventCommissionReleased: a comissão passou ao saldo disponível da
+	// conta ligada.
+	EventCommissionReleased = "commission.released"
+	EventPaymentFailed      = "payment.failed"
+	EventPaymentHeld        = "payment.held"
+	EventPaymentReleased    = "payment.released"
+	EventPaymentSucceeded   = "payment.succeeded"
 	// EventPayoutCreated: um saque foi pedido.
 	EventPayoutCreated = "payout.created"
 	// EventPayoutProcessing: um saque foi aprovado, e espera a transferência.

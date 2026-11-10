@@ -78,6 +78,21 @@ const (
 	CodeNegativeBalance = "saldo_negativo"
 	// CodeInsufficientBalance: o saque passa o saldo disponível.
 	CodeInsufficientBalance = "saldo_insuficiente"
+	// CodeCommissionsNotEnabled: a plataforma não tem as comissões a
+	// contas ligadas habilitadas pela equipa e confirmadas pelo dono.
+	CodeCommissionsNotEnabled = "comissoes_nao_habilitadas"
+	// CodeCommissionNotFound: não há comissão com este ID nesta conta ligada,
+	// neste modo.
+	CodeCommissionNotFound = "comissao_nao_existe"
+	// CodeDebtLimit: a comissão deixava o saldo disponível da plataforma abaixo
+	// do teto da dívida; a mensagem diz quanto ainda cabe.
+	CodeDebtLimit = "teto_da_divida"
+	// CodeCommissionRepeated: a venda (Reference) já tem comissão; a mensagem
+	// diz qual.
+	CodeCommissionRepeated = "comissao_repetida"
+	// CodeCommissionAlreadyReleased: a comissão já não está pendente (passou
+	// à conta ligada, ou foi cancelada), e não se cancela.
+	CodeCommissionAlreadyReleased = "comissao_ja_libertada"
 	// CodeCouponCodeRepeated: já há um cupão com este código, neste modo.
 	CodeCouponCodeRepeated = "codigo_repetido"
 	// 422

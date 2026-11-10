@@ -55,7 +55,7 @@ import (
 )
 
 // Version é a versão deste SDK, que vai no User-Agent.
-const Version = "0.11.0"
+const Version = "0.12.0"
 
 // DefaultBaseURL é a API de produção. As chaves sk_test_ também a usam: o modo
 // é o da chave, e não o do endereço.
@@ -174,8 +174,8 @@ const AccountHeader = "Spolly-Account"
 // da conta, e a plataforma fica com a comissão (PlatformFee, com Platform
 // vazio). O cliente original não muda, e as duas cópias partilham o
 // *http.Client. As rotas das contas ligadas (CreateAccount, GetAccountBalance,
-// CreateAccountPayout, ...) nunca levam o cabeçalho, porque a conta já vai no
-// caminho. Um id vazio devolve uma cópia que pede em nome da própria chave.
+// CreateAccountPayout, CreateAccountCommission, ListCommissions, ...) nunca
+// levam o cabeçalho, porque a conta já vai no caminho ou no parâmetro. Um id vazio devolve uma cópia que pede em nome da própria chave.
 func (c *Client) WithAccount(accountID string) *Client {
 	copia := *c
 	copia.account = accountID
@@ -258,8 +258,9 @@ func (c *Client) enviar(ctx context.Context, metodo, caminho string, dados []byt
 	if o.chave != "" {
 		base.Header.Set(IdempotencyKeyHeader, o.chave)
 	}
-	// As rotas das contas ligadas são da plataforma, e a conta vai no
-	// caminho: com o cabeçalho, a API recusa-as.
+	// As rotas das contas ligadas e das comissões são da plataforma, e a
+	// conta vai no caminho (ou no parâmetro account): com o cabeçalho, a API
+	// recusa-as.
 	if c.account != "" && !daPlataforma(caminho) {
 		base.Header.Set(AccountHeader, c.account)
 	}
@@ -346,7 +347,12 @@ func dormir(ctx context.Context, d time.Duration) error {
 // daPlataforma diz se o caminho é de uma rota das contas ligadas, que nunca
 // leva o cabeçalho Spolly-Account.
 func daPlataforma(caminho string) bool {
-	return caminho == "/v1/accounts" || strings.HasPrefix(caminho, "/v1/accounts/") || strings.HasPrefix(caminho, "/v1/accounts?")
+	for _, base := range []string{"/v1/accounts", "/v1/commissions"} {
+		if caminho == base || strings.HasPrefix(caminho, base+"/") || strings.HasPrefix(caminho, base+"?") {
+			return true
+		}
+	}
+	return false
 }
 
 // caminhoCom junta um identificador ao caminho, escapado.
