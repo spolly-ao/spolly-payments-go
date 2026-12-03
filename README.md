@@ -41,13 +41,14 @@ credenciais nem variáveis especiais.
 | `spolly` | `(*Client).CreateAccountPayout(ctx, id, *PayoutParams, ...RequestOption)` | `POST /v1/accounts/{id}/payouts` |
 | `spolly` | `(*Client).ListAccountPayouts(ctx, id)` | `GET /v1/accounts/{id}/payouts` |
 | `spolly` | `(*Client).GetAccountPayout(ctx, id, payoutID)` | `GET /v1/accounts/{id}/payouts/{payout_id}` |
+| `spolly` | `(*Client).CloseAccount(ctx, id, *CloseAccountParams, ...RequestOption)` | `POST /v1/accounts/{id}/close`: só com o saldo a zero e nada em curso; não reabre |
 | `spolly` | `(*Client).CreateAccountCommission(ctx, id, *CommissionParams, ...RequestOption)` | `POST /v1/accounts/{id}/commissions`: a comissão de uma conta ligada numa venda paga por fora, que sai do saldo disponível da plataforma (até ao teto da dívida) e passa à conta ligada quando o saldo a cobre |
 | `spolly` | `(*Client).ListAccountCommissions(ctx, id, *ListCommissionsParams)` | `GET /v1/accounts/{id}/commissions` (`limit`, `starting_after`, `status`) |
 | `spolly` | `(*Client).GetAccountCommission(ctx, id, commissionID)` | `GET /v1/accounts/{id}/commissions/{commission_id}` |
 | `spolly` | `(*Client).CancelAccountCommission(ctx, id, commissionID, *CancelCommissionParams, ...RequestOption)` | `POST /v1/accounts/{id}/commissions/{commission_id}/cancel`: só uma pendente; o valor volta à plataforma |
 | `spolly` | `(*Client).ListCommissions(ctx, *ListCommissionsParams)` | `GET /v1/commissions` (`limit`, `starting_after`, `status`, `account`), com o resumo da dívida em `Summary` |
 | `spolly` | `Commission`, `CommissionList`, `CommissionSummary`, `Commission*` (os estados) | As comissões a contas ligadas |
-| `spolly` | `ConnectedAccount`, `AccountVerification`, `AccountBankAccount`, `AccountDocument`, `AccountList`, `Balance`, `Payout`, `PayoutList`, `Verification*`, `Missing*`, `Document*`, `BankAccount*`, `Payout*`, `MaxDocumentSize`, `ErrInvalidDocument` | As contas ligadas, o saldo e os saques |
+| `spolly` | `ConnectedAccount`, `AccountVerification`, `AccountBankAccount`, `AccountDocument`, `AccountList`, `CloseAccountParams`, `Account*` (os estados: `AccountActive`, `AccountClosed`), `Balance`, `Payout`, `PayoutList`, `Verification*`, `Missing*`, `Document*`, `BankAccount*`, `Payout*`, `MaxDocumentSize`, `ErrInvalidDocument` | As contas ligadas, o saldo e os saques |
 | `spolly` | `WithIdempotencyKey(k)`, `NewIdempotencyKey()` | A `Idempotency-Key` de um `POST` |
 | `spolly` | `*Error` (`StatusCode`, `Code`, `Message`, `Fields`, `IdempotencyKey`, `Hint`, `DocURL`; a dica e o endereço vão também no `Error()`), `ErrorCode(err)`, `Code*` | As recusas da API |
 | `spolly` | `ErrInvalidResponse`, `ErrNoKey` | Uma resposta que não se lê; chamar sem chave |
@@ -281,12 +282,35 @@ saque, err := plataforma.CreateAccountPayout(ctx, conta.ID, &spolly.PayoutParams
 - As rotas `/v1/accounts` nunca levam o `Spolly-Account`, mesmo chamadas a partir
   da cópia de `WithAccount`: a conta vai no caminho.
 - Os eventos da conta chegam aos webhooks da plataforma com `evento.Account`
-  preenchido (`account.updated`, `balance.available`, `payout.created`,
+  preenchido (`account.updated`, `account.closed`, `balance.available`, `payout.created`,
   `payout.processing`, `payout.paid`, `payout.failed`, e os de pagamento das
   sessões feitas em nome dela). Vazio, o evento é da própria plataforma.
 - Um saque: `PayoutPending` (pedido), `PayoutProcessing` (aprovado),
   `PayoutPaid` ou `PayoutFailed` (o valor volta ao disponível). Nunca mais do
   que o disponível (`CodeInsufficientBalance`).
+- Em produção, a criação recusa um email de caixa descartável
+  (`CodeDisposableEmail`, 422) e para quando a plataforma cria contas demais
+  numa hora (`CodeConnectedAccountsLimit`, 429, até a contagem da última hora
+  descer). Em teste, o antifraude só regista, e a conta nasce.
+
+### Fechar uma conta ligada
+
+```go
+conta, err := plataforma.CloseAccount(ctx, conta.ID,
+	&spolly.CloseAccountParams{Reason: "Afiliado recusado: conta falsa."},
+	spolly.WithIdempotencyKey("fechar-vendedor_481"))
+```
+
+- Só fecha com o saldo a zero (`CodeAccountHasBalance`), sem saques pedidos ou
+  aprovados (`CodeAccountHasPayoutsInProgress`), sem comissões por libertar
+  (`CodeAccountHasPendingCommissions`) e sem pagamentos por confirmar nem
+  subscrições ativas (`CodeAccountHasPaymentsInProgress`), todos 409.
+- Fechada, a conta fica `Status` `AccountClosed`, com `ClosedAt` e
+  `ClosedReason`, e sai o `account.closed`. Lê-se, mas não recebe pagamentos,
+  comissões nem saques, e qualquer escrita nela (dados, documentos, conta
+  bancária, saques, comissões, ou `WithAccount`) é `CodeAccountClosed` (409).
+- Não reabre. Fechar outra vez devolve a conta; para voltar a trabalhar com a
+  mesma pessoa, cria-se outra conta, com outra `Reference`.
 
 ## Comissões a contas ligadas
 

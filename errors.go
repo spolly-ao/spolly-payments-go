@@ -95,6 +95,22 @@ const (
 	CodeCommissionAlreadyReleased = "comissao_ja_libertada"
 	// CodeCouponCodeRepeated: já há um cupão com este código, neste modo.
 	CodeCouponCodeRepeated = "codigo_repetido"
+	// CodeAccountClosed: a conta ligada está fechada. Só se lê: qualquer
+	// escrita nela (dados, documentos, conta bancária, saques, comissões, ou
+	// WithAccount) é recusada, e não reabre.
+	CodeAccountClosed = "conta_fechada"
+	// CodeAccountHasBalance: a conta ligada ainda tem dinheiro (disponível,
+	// pendente, reserva ou negativo), e só fecha com o saldo a zero.
+	CodeAccountHasBalance = "conta_com_saldo"
+	// CodeAccountHasPayoutsInProgress: a conta ligada tem um saque pedido ou
+	// aprovado, e não fecha até ele terminar.
+	CodeAccountHasPayoutsInProgress = "conta_com_saques_em_curso"
+	// CodeAccountHasPendingCommissions: a conta ligada tem comissões por
+	// libertar, e não fecha.
+	CodeAccountHasPendingCommissions = "conta_com_comissoes_por_libertar"
+	// CodeAccountHasPaymentsInProgress: a conta ligada tem um pagamento por
+	// confirmar ou uma subscrição ativa, e não fecha.
+	CodeAccountHasPaymentsInProgress = "conta_com_pagamentos_em_curso"
 	// 422
 	CodeInvalidData            = "dados_invalidos"
 	CodeIdempotencyReused      = "idempotencia_reutilizada"
@@ -112,6 +128,14 @@ const (
 	// CodeCouponInvalid: o Coupon da sessão não existe, está desativado,
 	// expirado ou esgotado, é de outra moeda, ou não desconta neste valor.
 	CodeCouponInvalid = "cupao_invalido"
+	// CodeDisposableEmail: em produção, o email da conta ligada é de um
+	// serviço de caixas descartáveis. Em teste, o antifraude só regista.
+	CodeDisposableEmail = "email_descartavel"
+	// 429
+	// CodeConnectedAccountsLimit: a plataforma criou contas ligadas demais na
+	// última hora, e a criação parou até a contagem da última hora descer; a
+	// equipa do Spolly Payments foi avisada.
+	CodeConnectedAccountsLimit = "limite_de_contas_ligadas"
 	// 500 e 503
 	CodeInternal    = "erro_interno"
 	CodeUnavailable = "indisponivel"

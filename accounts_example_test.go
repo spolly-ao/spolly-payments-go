@@ -65,6 +65,11 @@ func apiDasContas() *httptest.Server {
 		case "GET " + id + "/payouts/po_01JA9Pxxxxxxxxxxxxxxx":
 			io.WriteString(w, saque("paid"))
 			return
+		case "POST " + id + "/close":
+			fechada := strings.Replace(contaLigada(`"verified"`, `null`), `"status":"active","closed_at":null,"closed_reason":""`,
+				`"status":"closed","closed_at":"2026-12-03T16:00:00Z","closed_reason":"Afiliado recusado: conta falsa."`, 1)
+			io.WriteString(w, strings.Replace(fechada, `"charges_enabled":true`, `"charges_enabled":false`, 1))
+			return
 		case "POST /v1/checkout/sessions":
 			if conta == "mer_01JA9VENDEDOR000000" {
 				w.WriteHeader(201)
@@ -87,7 +92,8 @@ func contaLigada(verificacao, banco string) string {
 	return `{"id":"mer_01JA9VENDEDOR000000","object":"account","mode":"test","name":"Kizomba Eventos","legal_name":"Joana Manuel",
 "tax_id":"","email":"joana@kizomba.ao","phone":"+244923456789","reference":"vendedor_481","metadata":{"plano":"pro"},
 "verification":{"status":` + verificacao + `,"reason":"","missing":` + falta + `},"bank_account":` + banco + `,"documents":[],
-"charges_enabled":true,"payouts_enabled":` + fmt.Sprint(banco != `null`) + `,"created_at":"2026-11-29T08:55:00Z"}`
+"charges_enabled":true,"payouts_enabled":` + fmt.Sprint(banco != `null`) + `,"status":"active","closed_at":null,"closed_reason":"",
+"created_at":"2026-11-29T08:55:00Z"}`
 }
 
 func saque(estado string) string {
@@ -284,6 +290,28 @@ func ExampleClient_GetAccountPayout() {
 	fmt.Println(saque.Status == spolly.PayoutPaid)
 	// Output:
 	// true
+}
+
+// Fechar a conta de um vendedor que a plataforma deixou de aceitar. Só fecha
+// com o saldo a zero e sem nada em curso; quando não fecha, o código do erro
+// diz porquê. Uma conta fechada não reabre.
+func ExampleClient_CloseAccount() {
+	api := apiDasContas()
+	defer api.Close()
+
+	plataforma := spolly.NewClient("sk_test_exemplo", spolly.WithBaseURL(api.URL))
+	conta, err := plataforma.CloseAccount(context.Background(), "mer_01JA9VENDEDOR000000",
+		&spolly.CloseAccountParams{Reason: "Afiliado recusado: conta falsa."}, spolly.WithIdempotencyKey("fechar-vendedor_481"))
+	switch spolly.ErrorCode(err) {
+	case "":
+		fmt.Println(conta.Status, conta.ClosedAt.Format("2006-01-02"), conta.ClosedReason)
+	case spolly.CodeAccountHasBalance:
+		fmt.Println("ainda tem saldo: saca o disponível e espera o pendente")
+	default:
+		fmt.Println(err)
+	}
+	// Output:
+	// closed 2026-12-03 Afiliado recusado: conta falsa.
 }
 
 // Cobrar em nome de um vendedor: a cópia de WithAccount manda o

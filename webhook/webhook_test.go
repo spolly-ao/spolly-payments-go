@@ -223,11 +223,11 @@ func TestOEventoDeUmaContaLigadaDizDeQueContaVem(t *testing.T) {
 
 // Os tipos de evento são os do enum de contratos/eventos/envelope.schema.json.
 func TestOsTiposDeEventoSaoOsDoContrato(t *testing.T) {
-	contrato := []string{"account.updated", "balance.available", "checkout.session.expired",
+	contrato := []string{"account.closed", "account.updated", "balance.available", "checkout.session.expired",
 		"commission.canceled", "commission.created", "commission.released", "payment.failed", "payment.held",
 		"payment.released", "payment.succeeded", "payout.created", "payout.failed", "payout.paid", "payout.processing",
 		"refund.created", "subscription.cancelled", "subscription.created", "subscription.past_due", "subscription.renewed"}
-	sdk := []string{EventAccountUpdated, EventBalanceAvailable, EventCheckoutSessionExpired,
+	sdk := []string{EventAccountClosed, EventAccountUpdated, EventBalanceAvailable, EventCheckoutSessionExpired,
 		EventCommissionCanceled, EventCommissionCreated, EventCommissionReleased, EventPaymentFailed, EventPaymentHeld,
 		EventPaymentReleased, EventPaymentSucceeded, EventPayoutCreated, EventPayoutFailed, EventPayoutPaid, EventPayoutProcessing,
 		EventRefundCreated, EventSubscriptionCancelled, EventSubscriptionCreated, EventSubscriptionPastDue, EventSubscriptionRenewed}

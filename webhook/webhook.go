@@ -50,6 +50,9 @@ const MaxBodyBytes = 1 << 20
 
 // Os tipos de evento (contratos/eventos/envelope.schema.json).
 const (
+	// EventAccountClosed: uma conta ligada fechou (pela plataforma ou pela
+	// equipa); o objeto é a conta, com Status closed. Não reabre.
+	EventAccountClosed = "account.closed"
 	// EventAccountUpdated: uma conta ligada mudou (a verificação, a conta
 	// bancária, os dados); o objeto é a conta.
 	EventAccountUpdated = "account.updated"

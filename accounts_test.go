@@ -12,19 +12,27 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 const contaJSON = `{"id":"mer_01JA9VENDEDOR000000","object":"account","mode":"test","name":"Kizomba Eventos","legal_name":"Joana Manuel",
 "tax_id":"","email":"joana@kizomba.ao","phone":"+244923456789","reference":"vendedor_481","metadata":{"plano":"pro"},
 "verification":{"status":"pending","reason":"","missing":["identity_document","bank_account"]},
-"bank_account":null,"documents":[],"charges_enabled":true,"payouts_enabled":false,"created_at":"2026-11-29T08:55:00Z"}`
+"bank_account":null,"documents":[],"charges_enabled":true,"payouts_enabled":false,"status":"active","closed_at":null,"closed_reason":"",
+"created_at":"2026-11-29T08:55:00Z"}`
 
 const contaVerificadaJSON = `{"id":"mer_01JA9VENDEDOR000000","object":"account","mode":"test","name":"Kizomba Eventos","legal_name":"Joana Manuel",
 "tax_id":"","email":"","phone":"","reference":"vendedor_481","metadata":{},
 "verification":{"status":"verified","reason":"","missing":[]},
 "bank_account":{"id":"cb_01JA9CONTA","iban_last4":"9012","holder":"Joana Manuel","status":"pending_verification","created_at":"2026-11-29T09:00:00Z"},
 "documents":[{"id":"doc_01JA9BI","object":"account_document","type":"identity_document","file_name":"bi.pdf","content_type":"application/pdf","size":182340,"created_at":"2026-11-29T08:58:00Z"}],
-"charges_enabled":true,"payouts_enabled":false,"created_at":"2026-11-29T08:55:00Z"}`
+"charges_enabled":true,"payouts_enabled":false,"status":"active","closed_at":null,"closed_reason":"","created_at":"2026-11-29T08:55:00Z"}`
+
+const contaFechadaJSON = `{"id":"mer_01JA9VENDEDOR000000","object":"account","mode":"test","name":"Kizomba Eventos","legal_name":"Joana Manuel",
+"tax_id":"","email":"joana@kizomba.ao","phone":"+244923456789","reference":"vendedor_481","metadata":{"plano":"pro"},
+"verification":{"status":"verified","reason":"","missing":[]},"bank_account":null,"documents":[],
+"charges_enabled":false,"payouts_enabled":false,"status":"closed","closed_at":"2026-12-03T16:00:00Z",
+"closed_reason":"Afiliado recusado: conta falsa.","created_at":"2026-11-29T08:55:00Z"}`
 
 const documentoJSON = `{"id":"doc_01JA9IBAN","object":"account_document","type":"bank_account_proof","file_name":"iban.pdf",
 "content_type":"application/pdf","size":9,"created_at":"2026-11-29T08:59:00Z"}`
@@ -52,6 +60,8 @@ func respostasDasContas(contas *cabecalhosDaConta) func(int, *http.Request) (int
 		contas.gravar(r)
 		p := r.URL.Path
 		switch {
+		case strings.HasSuffix(p, "/close"):
+			return 200, nil, contaFechadaJSON
 		case r.Method == "GET" && p == "/v1/accounts":
 			return 200, nil, `{"object":"list","data":[` + contaJSON + `],"has_more":true}`
 		case strings.HasSuffix(p, "/documents"):
@@ -133,6 +143,17 @@ func TestAsContasLigadas(t *testing.T) {
 	if po, err = c.GetAccountPayout(ctx, id, "po_01JA9P"); err != nil || po.ID != "po_01JA9P" {
 		t.Fatal(po, err)
 	}
+	if a, err = c.GetConnectedAccount(ctx, id); err != nil || a.Status != AccountActive || a.ClosedAt != nil || a.ClosedReason != "" {
+		t.Fatalf("%+v %v", a, err)
+	}
+	a, err = c.CloseAccount(ctx, id, &CloseAccountParams{Reason: "Afiliado recusado: conta falsa."}, WithIdempotencyKey("fechar-vendedor_481"))
+	if err != nil || a.Status != AccountClosed || a.ClosedAt == nil || a.ClosedAt.Format(time.RFC3339) != "2026-12-03T16:00:00Z" ||
+		a.ClosedReason != "Afiliado recusado: conta falsa." || a.ChargesEnabled || a.PayoutsEnabled {
+		t.Fatalf("%+v %v", a, err)
+	}
+	if a, err = c.CloseAccount(ctx, id, nil); err != nil || a.Status != AccountClosed {
+		t.Fatal(a, err)
+	}
 
 	p := s.pedidos
 	esperado := []struct{ metodo, caminho, corpo string }{
@@ -149,6 +170,9 @@ func TestAsContasLigadas(t *testing.T) {
 		{"POST", "/v1/accounts/" + id + "/payouts", `{"amount":2500000,"currency":"AOA","metadata":{"pedido_na_plataforma":"saq_9921"}}`},
 		{"GET", "/v1/accounts/" + id + "/payouts", ""},
 		{"GET", "/v1/accounts/" + id + "/payouts/po_01JA9P", ""},
+		{"GET", "/v1/accounts/" + id, ""},
+		{"POST", "/v1/accounts/" + id + "/close", `{"reason":"Afiliado recusado: conta falsa."}`},
+		{"POST", "/v1/accounts/" + id + "/close", `{}`},
 	}
 	if len(p) != len(esperado) {
 		t.Fatal(len(p))
@@ -166,8 +190,9 @@ func TestAsContasLigadas(t *testing.T) {
 			t.Errorf("%d: Spolly-Account %q", i, contas.lista[i])
 		}
 	}
-	if !uuid4.MatchString(p[0].Chave) || !uuid4.MatchString(p[10].Chave) || p[7].Chave != "doc-iban-1" {
-		t.Fatal(p[0].Chave, p[7].Chave, p[10].Chave)
+	if !uuid4.MatchString(p[0].Chave) || !uuid4.MatchString(p[10].Chave) || p[7].Chave != "doc-iban-1" ||
+		p[14].Chave != "fechar-vendedor_481" || !uuid4.MatchString(p[15].Chave) {
+		t.Fatal(p[0].Chave, p[7].Chave, p[10].Chave, p[14].Chave, p[15].Chave)
 	}
 	if p[5].Tipo != "application/json" || p[1].Tipo != "" {
 		t.Fatal(p[5].Tipo, p[1].Tipo)
@@ -320,6 +345,7 @@ func TestAsRecusasDasContasLigadas(t *testing.T) {
 		func() error { _, err := c.CreateAccountPayout(ctx, "mer_1", &PayoutParams{Amount: 500000}); return err },
 		func() error { _, err := c.ListAccountPayouts(ctx, "mer_1"); return err },
 		func() error { _, err := c.GetAccountPayout(ctx, "mer_1", "po_1"); return err },
+		func() error { _, err := c.CloseAccount(ctx, "mer_1", nil); return err },
 	}
 	for i, f := range chamadas {
 		if err := f(); ErrorCode(err) != CodeConnectedAccountsNotEnabled {
@@ -328,6 +354,27 @@ func TestAsRecusasDasContasLigadas(t *testing.T) {
 	}
 	c, _, _ = novoCliente(t, sempre(409, `{"erro":"saldo_insuficiente","mensagem":"O saque passa o saldo disponível."}`))
 	if _, err := c.CreateAccountPayout(ctx, "mer_1", &PayoutParams{Amount: 90000000}); !errors.Is(err, &Error{Code: CodeInsufficientBalance}) {
+		t.Fatal(err)
+	}
+	// Uma conta que não fecha diz porquê, e uma conta fechada recusa as
+	// escritas.
+	for _, codigo := range []string{CodeAccountHasBalance, CodeAccountHasPayoutsInProgress, CodeAccountHasPendingCommissions,
+		CodeAccountHasPaymentsInProgress} {
+		c, _, _ = novoCliente(t, sempre(409, `{"erro":"`+codigo+`","mensagem":"A conta não fecha."}`))
+		if _, err := c.CloseAccount(ctx, "mer_1", nil); !errors.Is(err, &Error{Code: codigo}) {
+			t.Fatal(codigo, err)
+		}
+	}
+	c, _, _ = novoCliente(t, sempre(409, `{"erro":"conta_fechada","mensagem":"A conta ligada está fechada."}`))
+	if _, err := c.UpdateAccount(ctx, "mer_1", &AccountParams{Name: "x"}); !errors.Is(err, &Error{Code: CodeAccountClosed}) {
+		t.Fatal(err)
+	}
+	c, _, _ = novoCliente(t, sempre(422, `{"erro":"email_descartavel","mensagem":"O email desta conta é de um serviço de caixas descartáveis."}`))
+	if _, err := c.CreateAccount(ctx, &AccountParams{Name: "x", Email: "x@mailinator.com"}); !errors.Is(err, &Error{Code: CodeDisposableEmail}) {
+		t.Fatal(err)
+	}
+	c, _, _ = novoCliente(t, sempre(429, `{"erro":"limite_de_contas_ligadas","mensagem":"Contas ligadas demais na última hora."}`))
+	if _, err := c.CreateAccount(ctx, &AccountParams{Name: "x"}); !errors.Is(err, &Error{StatusCode: 429, Code: CodeConnectedAccountsLimit}) {
 		t.Fatal(err)
 	}
 }
@@ -349,6 +396,9 @@ func TestUmaRespostaDasContasQueNaoSeLe(t *testing.T) {
 		if b, err := c.GetAccountBalance(ctx, "mer_1"); b != nil || !errors.Is(err, ErrInvalidResponse) {
 			t.Fatal(corpo, b, err)
 		}
+		if a, err := c.CloseAccount(ctx, "mer_1", nil); a != nil || !errors.Is(err, ErrInvalidResponse) {
+			t.Fatal(corpo, a, err)
+		}
 		if p, err := c.GetAccountPayout(ctx, "mer_1", "po_1"); p != nil || !errors.Is(err, ErrInvalidResponse) {
 			t.Fatal(corpo, p, err)
 		}
@@ -368,7 +418,7 @@ func TestOsTiposDasContasBatemComOContrato(t *testing.T) {
 	for _, k := range []struct {
 		corpo string
 		dst   any
-	}{{contaVerificadaJSON, &ConnectedAccount{}}, {documentoJSON, &AccountDocument{}}, {saldoJSON, &Balance{}}, {saqueJSON, &Payout{}}} {
+	}{{contaVerificadaJSON, &ConnectedAccount{}}, {contaFechadaJSON, &ConnectedAccount{}}, {documentoJSON, &AccountDocument{}}, {saldoJSON, &Balance{}}, {saqueJSON, &Payout{}}} {
 		camposIguais(t, k.corpo, k.dst)
 	}
 }

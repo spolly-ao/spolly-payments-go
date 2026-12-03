@@ -60,6 +60,16 @@ const (
 // MaxDocumentSize é o maior documento que se entrega: 10 MiB.
 const MaxDocumentSize = 10 << 20
 
+// Os estados de uma conta ligada (ConnectedAccount.Status).
+const (
+	// AccountActive: a conta recebe pagamentos, comissões e saques.
+	AccountActive = "active"
+	// AccountClosed: fechada (CloseAccount, ou pela equipa). Não recebe
+	// pagamentos, comissões nem saques, os dados não mudam, e não reabre.
+	// Qualquer escrita nela é *Error com CodeAccountClosed.
+	AccountClosed = "closed"
+)
+
 // Os estados da conta bancária de uma conta ligada.
 const (
 	BankAccountVerified = "verified"
@@ -111,8 +121,14 @@ type ConnectedAccount struct {
 	ChargesEnabled bool `json:"charges_enabled"`
 	// PayoutsEnabled diz se a conta pode sacar: verificada, com a conta
 	// bancária verificada.
-	PayoutsEnabled bool      `json:"payouts_enabled"`
-	CreatedAt      time.Time `json:"created_at"`
+	PayoutsEnabled bool `json:"payouts_enabled"`
+	// Status é AccountActive ou AccountClosed.
+	Status string `json:"status"`
+	// ClosedAt é quando a conta fechou, ou nil.
+	ClosedAt *time.Time `json:"closed_at"`
+	// ClosedReason é o motivo do fecho, como quem fechou o escreveu.
+	ClosedReason string    `json:"closed_reason"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 func (a *ConnectedAccount) valido() bool {
@@ -179,6 +195,12 @@ type AccountParams struct {
 	// plataforma e modo (repetido: CodeReferenceRepeated).
 	Reference string            `json:"reference,omitempty"`
 	Metadata  map[string]string `json:"metadata,omitempty"`
+}
+
+// CloseAccountParams é o motivo do fecho de uma conta ligada, opcional, até
+// 500 carateres.
+type CloseAccountParams struct {
+	Reason string `json:"reason,omitempty"`
 }
 
 // ListAccountsParams filtra e pagina ListAccounts. nil é a primeira página,
@@ -377,6 +399,25 @@ func (c *Client) UpdateAccount(ctx context.Context, id string, p *AccountParams)
 	}
 	var a ConnectedAccount
 	if err := c.pedir(ctx, http.MethodPatch, caminhoDaConta(id, ""), p, &a, nil); err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
+// CloseAccount fecha uma conta ligada (POST /v1/accounts/{id}/close): deixa
+// de receber pagamentos, comissões e saques, os dados não mudam, e não reabre.
+// Sai o evento account.closed. Só fecha com o saldo a zero
+// (CodeAccountHasBalance), sem saques pedidos ou aprovados
+// (CodeAccountHasPayoutsInProgress), sem comissões por libertar
+// (CodeAccountHasPendingCommissions) e sem pagamentos por confirmar nem
+// subscrições ativas (CodeAccountHasPaymentsInProgress). Fechar uma conta já
+// fechada devolve a conta.
+func (c *Client) CloseAccount(ctx context.Context, id string, p *CloseAccountParams, opts ...RequestOption) (*ConnectedAccount, error) {
+	if p == nil {
+		p = &CloseAccountParams{}
+	}
+	var a ConnectedAccount
+	if err := c.pedir(ctx, http.MethodPost, caminhoDaConta(id, "/close"), p, &a, opts); err != nil {
 		return nil, err
 	}
 	return &a, nil
